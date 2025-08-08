@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lantern Festival for Drishti</title>
+<style>
+    /* --- Page base (kept structure & IDs per your request) --- */
+    html,body {
+        margin: 0;
+        height: 100%;
+        overflow-x: auto;   /* horizontal scrollable sky */
+        overflow-y: hidden;
+        background: radial-gradient(ellipse at 30% 20%, #101426 0%, rgba(10,12,28,0.9) 45%, #06060c 100%);
+        font-family: Arial, sans-serif;
+        color: white;
+        -webkit-font-smoothing:antialiased;
+        -moz-osx-font-smoothing:grayscale;
+    }
+
+    /* large canvas spans a wide horizontal sky so you can scroll around */
+    canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 0;
+        display: block;
+        height: 100vh;
+        /* width will be set from JS to a wide value (e.g., 300% viewport) */
+    }
+
+    /* Release button (kept same ID & look but slightly styled to fit vibe) */
+    #releaseButton {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 12px 24px;
+        background: linear-gradient(90deg, rgba(255,180,90,0.98), rgba(255,140,60,0.98));
+        border: none;
+        border-radius: 8px;
+        font-size: 16px;
+        color: white;
+        cursor: pointer;
+        z-index: 30;
+        box-shadow: 0 6px 24px rgba(255,150,60,0.16);
+    }
+
+    /* message modal unchanged (IDs kept) */
+    #messageBox {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(5, 8, 12, 0.9);
+        padding: 20px;
+        border-radius: 12px;
+        display: none;
+        z-index: 100;
+        max-width: 80%;
+        text-align: center;
+        color: #fff;
+        box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+        border: 1px solid rgba(255,200,120,0.06);
+    }
+
+    #messageBox button {
+        margin-top: 10px;
+        padding: 8px 16px;
+        background: linear-gradient(90deg,#ff9d3b,#ff6e1a);
+        border: none;
+        border-radius: 6px;
+        color: white;
+        cursor: pointer;
+    }
+
+    /* clouds container spans the wide sky; placed above canvas */
+    .clouds {
+        position: absolute;
+        top: 6vh;
+        left: 0;
+        height: 26vh;
+        z-index: 10;
+        pointer-events: none;
+        overflow: visible;
+    }
+
+    .cloud {
+        position: absolute;
+        top: 0;
+        opacity: 0.12;
+        filter: blur(6px);
+        transform: translateZ(0);
+    }
+
+    /* crowd silhouettes across the wide width */
+    .crowd {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        height: 18vh;
+        width: 300vw; /* wide repeating crowd so horizontal scroll shows continuous silhouettes */
+        z-index: 40;
+        pointer-events: none;
+        opacity: 0.95;
+        background-repeat: repeat-x;
+        background-position: bottom left;
+        background-size: auto 100%;
+        mix-blend-mode: multiply;
+    }
+
+    /* small music control */
+    #musicToggle {
+        position: fixed;
+        left: 16px;
+        bottom: 18px;
+        z-index: 31;
+        background: rgba(0,0,0,0.45);
+        padding: 8px;
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,0.04);
+        color: #ffd9b3;
+        cursor: pointer;
+        backdrop-filter: blur(6px);
+        box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+    }
+
+    /* little label top-left with festival name */
+    .label {
+        position: fixed;
+        left: 18px;
+        top: 14px;
+        z-index: 50;
+        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
+        padding: 8px 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(255,255,255,0.03);
+        font-weight:600;
+        color:#ffe6c9;
+        font-size:14px;
+        backdrop-filter: blur(4px);
+    }
+
+    /* small hint near top-right */
+    .hint {
+        position: fixed;
+        right: 18px;
+        top: 14px;
+        z-index: 50;
+        background: rgba(0,0,0,0.35);
+        padding: 8px 10px;
+        border-radius: 10px;
+        color: #f5e8d8;
+        font-size:13px;
+        border: 1px solid rgba(255,255,255,0.02);
+        backdrop-filter: blur(4px);
+    }
+
+    /* softly dim overlay near horizon to simulate depth */
+    .horizonGlow {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 300vw;
+        height: 36vh;
+        z-index: 15;
+        background: radial-gradient(ellipse at 50% 100%, rgba(255,180,90,0.06) 0%, rgba(0,0,0,0.0) 50%);
+        pointer-events: none;
+    }
+
+    /* Responsive tweaks */
+    @media (max-width:700px){
+        #releaseButton{ padding:10px 18px; font-size:15px; }
+        #musicToggle{ left:10px; bottom:12px; padding:6px;}
+    }
+</style>
+</head>
+<body>
+
+<!-- kept original IDs/elements -->
+<canvas id="lanternCanvas"></canvas>
+
+<button id="releaseButton">Release a Lantern</button>
+
+<div id="messageBox">
+    <p id="messageText"></p>
+    <button onclick="closeMessage()">Close</button>
+</div>
+
+<!-- decorative / interactive overlays -->
+<div class="label">Lantern Festival • Night Sky</div>
+<div class="hint">Click a lantern to read a message • Scroll horizontally to explore</div>
+
+<!-- clouds layer (JS will populate cloud elements across wide sky) -->
+<div class="clouds" id="cloudsContainer" aria-hidden="true"></div>
+
+<!-- crowd silhouettes -->
+<div class="crowd" id="crowdLayer" aria-hidden="true"></div>
+
+<!-- music toggle -->
+<button id="musicToggle">🔈 Play Music</button>
+
+<!-- background audio (soft festival music) -->
+<audio id="bgMusic" loop preload="auto">
+  <!-- Note: for best results host your own audio file. This is a small gentle loop encoded as base64 would be large;
+       here we'll use a short gentle ambient from a permissive source if hosted; since no external fetch is allowed,
+       the audio element will remain empty and user can load a file by dragging or we can rely on the play toggle.
+  -->
+</audio>
+
+<script>
+/* ====== Core logic (kept your messages & release flow) ====== */
+
+const canvas = document.getElementById('lanternCanvas');
+const ctx = canvas.getContext('2d');
+
+const messages = [
+    "You light up my life, Drishti ❤️",
+    "Every wish I make, I make with you.",
+    "You're my brightest lantern in the darkest night.",
+    "One day, we'll see a real lantern festival together.",
+    "My heart floats to you, just like this lantern.",
+    "In this sea of lights, you are my only star."
+];
+
+let devicePixelRatioSafe = window.devicePixelRatio || 1;
+
+/* Make a wide horizontal sky: choose multiplier (3x viewport width). You can change multiplier to expand area. */
+let widthMultiplier = 3;
+function setCanvasSize(){
+    // canvas logical pixel size
+    const w = Math.max(window.innerWidth * widthMultiplier, 1600);
+    const h = window.innerHeight;
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    canvas.width = Math.floor(w * devicePixelRatioSafe);
+    canvas.height = Math.floor(h * devicePixelRatioSafe);
+    ctx.setTransform(devicePixelRatioSafe, 0, 0, devicePixelRatioSafe, 0, 0);
+    // place clouds & crowd to span same wide width
+    const clouds = document.getElementById('cloudsContainer');
+    clouds.style.width = (w) + 'px';
+    const crowd = document.getElementById('crowdLayer');
+    crowd.style.width = (w) + 'px';
+}
+setCanvasSize();
+window.addEventListener('resize', ()=>{
+    devicePixelRatioSafe = window.devicePixelRatio || 1;
+    setCanvasSize();
+});
+
+/* Utility for random */
+function rand(min,max){ return Math.random()*(max-min)+min; }
+
+/* Lantern class - realistic-ish lantern drawn on canvas with a small glowing flame */
+class Lantern {
+    constructor(x,y,speed,clickable,message){
+        this.x = x;
+        this.y = y;
+        this.speed = speed;
+        this.w = 28 + Math.random()*28; // body width
+        this.h = 42 + Math.random()*36; // body height
+        this.rotation = rand(-0.06,0.06);
+        this.clickable = clickable;
+        this.message = message;
+        this.id = 'L_' + Math.floor(Math.random()*1e9);
+        this.opacity = 0.95;
+        // horizontal sway phase
+        this.phase = rand(0,Math.PI*2);
+        this.swayAmp = rand(6,32); // how much it drifts sideways
+    }
+
+    draw(ctx, t){
+        ctx.save();
+        // gentle sway
+        const sway = Math.sin((t/1000) + this.phase) * this.swayAmp;
+        ctx.translate(this.x + sway, this.y);
+        ctx.rotate(Math.sin((t/1800)+this.phase) * 0.03);
+
+        // Glow halo
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(255,180,110,${0.12})`;
+        ctx.ellipse(0, -this.h*0.12, this.w*1.1, this.h*0.7, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // Lantern body (paper)
+        ctx.beginPath();
+        const grd = ctx.createLinearGradient(-this.w/2, -this.h/2, this.w/2, this.h/2);
+        grd.addColorStop(0, 'rgba(255,230,170,0.98)');
+        grd.addColorStop(0.5, 'rgba(255,200,110,0.98)');
+        grd.addColorStop(1, 'rgba(220,120,50,0.9)');
+        ctx.fillStyle = grd;
+        // rounded rectangle body
+        roundRect(ctx, -this.w/2, -this.h, this.w, this.h, this.w*0.18);
+        ctx.fill();
+
+        // thin frame lines
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(160,90,40,0.25)';
+        ctx.lineWidth = 1.2;
+        ctx.moveTo(-this.w/2 + 2, -this.h + 6);
+        ctx.lineTo(-this.w/2 + 2, -4);
+        ctx.moveTo(this.w/2 - 2, -this.h + 6);
+        ctx.lineTo(this.w/2 - 2, -4);
+        ctx.stroke();
+
+        // small base rim
+        ctx.beginPath();
+        ctx.fillStyle = 'rgba(140,80,40,0.9)';
+        ctx.ellipse(0, 2, this.w*0.35, this.h*0.12, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // flame (glow + core)
+        // outer glow
+        ctx.beginPath();
+        const flameY = -this.h*0.4;
+        const glow = ctx.createRadialGradient(0 + 0, flameY, 1, 0, flameY, this.w*0.6);
+        glow.addColorStop(0, 'rgba(255,230,160,0.95)');
+        glow.addColorStop(0.4, 'rgba(255,150,60,0.5)');
+        glow.addColorStop(1, 'rgba(255,120,30,0.02)');
+        ctx.fillStyle = glow;
+        ctx.ellipse(0, flameY, this.w*0.7, this.h*0.9, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // flame core shape
+        ctx.beginPath();
+        ctx.fillStyle = 'rgba(255,240,170,1)';
+        ctx.moveTo(0, flameY - (this.h*0.12));
+        ctx.quadraticCurveTo(this.w*0.12, flameY - (this.h*0.02), 0, flameY + (this.h*0.14));
+        ctx.quadraticCurveTo(-this.w*0.12, flameY - (this.h*0.02), 0, flameY - (this.h*0.12));
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    update(dt){
+        // rise speed + tiny random variation for more natural motion
+        this.y -= this.speed * (1 + Math.sin(this.phase + Date.now()/2000)*0.02) * dt;
+        // slight horizontal meander handled in draw via phase/sway
+        // fade near top
+        if (this.y + this.h < -100) { // if too far above canvas, wrap to bottom to keep festival alive
+            const canvasWidth = canvas.clientWidth;
+            this.y = canvas.clientHeight + rand(40, 240);
+            this.x = rand(60, canvasWidth - 60);
+        }
+    }
+
+    containsPoint(px, py){
+        // rough hit detection: transform point into lantern local coords approximating sway
+        // This is good enough for clicks: check distance to current drawn center
+        const t = performance.now();
+        const sway = Math.sin((t/1000) + this.phase) * this.swayAmp;
+        const dx = px - (this.x + sway);
+        const dy = py - this.y;
+        // elliptical hit area
+        const rx = this.w * 0.7;
+        const ry = this.h * 0.9;
+        return (dx*dx)/(rx*rx) + (dy*dy)/(ry*ry) <= 1.0;
+    }
+}
+
+/* helper to draw rounded rect path */
+function roundRect(ctx, x, y, w, h, r){
+    const min = Math.min(w,h)/2;
+    if (r > min) r = min;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+}
+
+/* Initialize a crowd silhouette background as a repeated SVG image (drawn into crowd layer) */
+(function initCrowd(){
+    const crowd = document.getElementById('crowdLayer');
+    // simple silhouette SVG repeated as background
+    const svg = encodeURIComponent(`
+      <svg xmlns='http://www.w3.org/2000/svg' width='1200' height='160' viewBox='0 0 1200 160'>
+        <rect width='1200' height='160' fill='transparent'/>
+        <g fill='#0b0610'>
+          <path d='M0 120 L20 100 L34 106 L52 82 L68 104 L86 90 L100 106 L118 92 L140 110 L160 95 L180 120 L1200 120 L1200 160 L0 160 Z' />
+        </g>
+      </svg>`);
+    crowd.style.backgroundImage = `url("data:image/svg+xml;utf8,${svg}")`;
+    crowd.style.backgroundRepeat = 'repeat-x';
+    crowd.style.backgroundSize = 'auto 100%';
+})();
+
+/* clouds populate across wide width and animate via CSS transform using requestAnimationFrame */
+(function initClouds(){
+    const cloudsContainer = document.getElementById('cloudsContainer');
+    const wide = () => canvas.style.width ? parseFloat(canvas.style.width) : (window.innerWidth * widthMultiplier);
+    // create multi-size clouds
+    const cloudCount = 8;
+    for (let i=0;i<cloudCount;i++){
+        const d = document.createElement('div');
+        d.className = 'cloud';
+        const size = rand(180, 520);
+        d.style.width = size + 'px';
+        d.style.height = (size*0.36) + 'px';
+        d.style.left = (i * (wide()/cloudCount) + rand(-200, 400)) + 'px';
+        d.style.opacity = rand(0.06, 0.18);
+        // create an SVG cloud base
+        d.innerHTML = `<svg width="${size}" height="${size*0.36}" viewBox="0 0 200 72" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
+          <g fill="white" fill-opacity="0.95">
+            <ellipse cx="40" cy="36" rx="40" ry="28"/>
+            <ellipse cx="88" cy="28" rx="52" ry="26"/>
+            <ellipse cx="144" cy="32" rx="36" ry="22"/>
+            <rect x="0" y="36" width="200" height="36" rx="18" fill="white"/>
+          </g>
+        </svg>`;
+        cloudsContainer.appendChild(d);
+        // attach animation params
+        d._speed = rand(6, 18); // seconds to cross viewport
+        d._startX = parseFloat(d.style.left);
+    }
+
+    // animate clouds by moving their left offset slowly (wrap when out of range)
+    function cloudAnim(now){
+        const nodes = cloudsContainer.children;
+        const w = parseFloat(canvas.style.width || (window.innerWidth * widthMultiplier));
+        for (let i=0;i<nodes.length;i++){
+            const n = nodes[i];
+            // progress based on time and speed
+            const dt = (now/1000) / n._speed;
+            // slide leftwards slowly
+            const x = n._startX - ( (now/1000) * (15 / n._speed) ) % (w + 800);
+            // Wrap
+            let nx = x;
+            if (nx < -800) nx += (w + 1600);
+            n.style.transform = `translateX(${nx - parseFloat(n.style.left)}px)`; // relative transform for smoothness
+        }
+        requestAnimationFrame(cloudAnim);
+    }
+    requestAnimationFrame(cloudAnim);
+})();
+
+/* Launch initial lanterns across the wide canvas */
+let lanterns = [];
+function spawnInitialLanterns(count=36){
+    const w = parseFloat(canvas.style.width || (window.innerWidth * widthMultiplier));
+    const h = canvas.clientHeight;
+    for (let i=0;i<count;i++){
+        lanterns.push(new Lantern(
+            rand(60, w-60),
+            rand(0, h),
+            rand(0.02, 0.12) * (1 + Math.random()*0.6) * 60, // speed scaled for pixels per second
+            Math.random() < 0.8,
+            messages[Math.floor(Math.random()*messages.length)]
+        ));
+    }
+}
+spawnInitialLanterns();
+
+/* Animation loop - draws starfield + lanterns */
+let lastTime = performance.now();
+function drawFrame(now){
+    const dt = Math.min(60, now - lastTime) / 1000; // limit dt
+    lastTime = now;
+
+    // Clear canvas
+    ctx.clearRect(0,0,canvas.width/devicePixelRatioSafe, canvas.height/devicePixelRatioSafe);
+
+    // Draw gradient sky across full width
+    const w = parseFloat(canvas.style.width || (window.innerWidth * widthMultiplier));
+    const h = canvas.clientHeight;
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+    skyGrad.addColorStop(0, '#05102a');
+    skyGrad.addColorStop(0.35, '#0a1328');
+    skyGrad.addColorStop(0.85, '#06060c');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0,0,w,h);
+
+    // Subtle starfield (sparse, so festival glow remains dominant)
+    drawStars(w,h, now);
+
+    // slight moon/glow near left area
+    drawMoon();
+
+    // Draw lanterns
+    for (let i=0;i<lanterns.length;i++){
+        lanterns[i].update(dt);
+        lanterns[i].draw(ctx, now);
+    }
+
+    lastTime = now;
+    requestAnimationFrame(drawFrame);
+}
+requestAnimationFrame(drawFrame);
+
+/* Draw stars: a sparse field across wide sky */
+const starCache = [];
+function drawStars(w,h, now){
+    // create positions once (scaled to wide width)
+    if (starCache.length === 0){
+        const count = Math.floor((w*h)/22000);
+        for (let i=0;i<count;i++){
+            starCache.push({
+                x: Math.random() * w,
+                y: Math.random() * (h*0.7),
+                r: Math.random()*1.3 + 0.3,
+                tw: rand(1200, 5000),
+                a: rand(0.4, 0.95)
+            });
+        }
+    }
+    for (const s of starCache){
+        const tw = (Math.sin((now % s.tw)/s.tw * Math.PI*2) + 1)/2;
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(255,245,220,${s.a * (0.5 + 0.5*tw)})`;
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+        ctx.fill();
+    }
+}
+
+/* Moon/Ambient glow */
+function drawMoon(){
+    // soft moon on left area
+    const moonX = 160;
+    const moonY = canvas.clientHeight * 0.18;
+    ctx.beginPath();
+    const glow = ctx.createRadialGradient(moonX, moonY, 1, moonX, moonY, 320);
+    glow.addColorStop(0, 'rgba(255,250,220,0.14)');
+    glow.addColorStop(1, 'rgba(255,250,220,0.0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(moonX - 320, moonY - 320, 640, 640);
+
+    ctx.beginPath();
+    ctx.fillStyle = 'rgba(250,250,240,0.96)';
+    ctx.arc(moonX, moonY, 34, 0, Math.PI*2);
+    ctx.fill();
+}
+
+/* Click detection: account for horizontal scroll (pageX) and canvas client position */
+canvas.addEventListener('click', function(e){
+    // pageX includes horizontal scroll; need to convert to canvas coordinates
+    const rect = canvas.getBoundingClientRect();
+    const pageX = e.pageX; // includes page scroll
+    const pageY = e.pageY;
+    // canvas left on page = rect.left + window.scrollX
+    const canvasLeftOnPage = rect.left + window.scrollX;
+    const canvasTopOnPage = rect.top + window.scrollY;
+    const cx = pageX - canvasLeftOnPage;
+    const cy = pageY - canvasTopOnPage;
+    // iterate lanterns top->bottom to pick top-most clickable if overlapping
+    for (let i = lanterns.length - 1; i >= 0; i--) {
+        const L = lanterns[i];
+        if (L.clickable && L.containsPoint(cx, cy)) {
+            // show message (keeps your original function names)
+            showMessage(L.message);
+            break;
+        }
+    }
+});
+
+/* Keep your showMessage & closeMessage functions but ensure Z-order works */
+function showMessage(msg) {
+    document.getElementById('messageText').innerText = msg;
+    document.getElementById('messageBox').style.display = 'block';
+}
+function closeMessage() {
+    document.getElementById('messageBox').style.display = 'none';
+}
+
+/* Release button: spawn a new lantern at center-bottom of current viewport (account for scroll) */
+document.getElementById('releaseButton').addEventListener('click', function() {
+    // spawn at center of visible viewport relative to canvas
+    const scrollX = window.scrollX || window.pageXOffset;
+    const viewportCenterX = scrollX + (window.innerWidth / 2);
+    const startY = canvas.clientHeight - 60;
+    lanterns.push(new Lantern(
+        viewportCenterX,
+        startY,
+        rand(0.06,0.14) * 60,
+        true,
+        messages[Math.floor(Math.random()*messages.length)]
+    ));
+});
+
+/* Optional: also allow clicking/tapping on canvas to place a lantern where clicked (like earlier iterations) */
+canvas.addEventListener('dblclick', function(e){
+    // double-click places a silent lantern with optional prompt to add message
+    const pageX = e.pageX;
+    const pageY = e.pageY;
+    const rect = canvas.getBoundingClientRect();
+    const canvasLeftOnPage = rect.left + window.scrollX;
+    const canvasTopOnPage = rect.top + window.scrollY;
+    const cx = pageX - canvasLeftOnPage;
+    const cy = pageY - canvasTopOnPage;
+    const msg = prompt('Type a short message to attach (or leave blank):', 'For Drishti ✨') || '';
+    lanterns.push(new Lantern(cx, cy, rand(0.04,0.12)*60, true, msg || messages[Math.floor(Math.random()*messages.length)]));
+});
+
+/* Keep lanterns alive: remove extremely old ones if array grows too large */
+setInterval(()=>{ if (lanterns.length > 260) lanterns.splice(0, lanterns.length - 220); }, 6000);
+
+/* ===== Audio / Music control ===== */
+const bgMusic = document.getElementById('bgMusic');
+const musicToggle = document.getElementById('musicToggle');
+
+// Provide a gentle built-in base64 small ambient? (Large audio can't be embedded here)
+// To make this immediately useful: allow user to click the toggle to pick a local audio file.
+// We will also allow toggle to play/pause if <audio> has src.
+musicToggle.addEventListener('click', async ()=>{
+    // if audio has no src, prompt user to select a file from device (so page stays self-contained and privacy-friendly)
+    if (!bgMusic.src) {
+        // create file input
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'audio/*';
+        inp.style.display = 'none';
+        inp.onchange = (ev) => {
+            const f = ev.target.files[0];
+            if (!f) return;
+            const url = URL.createObjectURL(f);
+            bgMusic.src = url;
+            bgMusic.play().then(()=> {
+                musicToggle.textContent = '🔊 Pause Music';
+            }).catch(()=> {
+                musicToggle.textContent = '🔈 Play Music';
+            });
+        };
+        document.body.appendChild(inp);
+        inp.click();
+        // remove input after use
+        setTimeout(()=> inp.remove(), 3000);
+    } else {
+        if (bgMusic.paused) {
+            bgMusic.play().then(()=>{ musicToggle.textContent = '🔊 Pause Music'; }).catch(()=>{ musicToggle.textContent = '🔈 Play Music'; });
+        } else {
+            bgMusic.pause();
+            musicToggle.textContent = '🔈 Play Music';
+        }
+    }
+});
+
+/* Small usability: when user scrolls horizontally, keep the canvas visually aligned (canvas is absolute) */
+/* The canvas element occupies absolute space; we must ensure page width accounts for it so scrollbar exists.
+   We create an invisible spacer element to match canvas width so the page scroll area exists. */
+(function createSpacer(){
+    const spacer = document.createElement('div');
+    spacer.id = 'wideSpacer';
+    // width same as canvas style width; height = 1px so doesn't affect vertical
+    function sync(){ spacer.style.width = (parseFloat(canvas.style.width) || window.innerWidth*widthMultiplier) + 'px'; spacer.style.height = '1px'; }
+    sync();
+    document.body.appendChild(spacer);
+    window.addEventListener('resize', sync);
+    // keep spacer width updated if canvas width changes
+    const obs = new MutationObserver(sync);
+    obs.observe(canvas, { attributes: true, attributeFilter: ['style'] });
+})();
+
+/* small helper: if user wants to auto-scroll to center initially */
+window.addEventListener('load', ()=> {
+    // scroll to center of wide canvas
+    const center = (parseFloat(canvas.style.width) || window.innerWidth * widthMultiplier) / 2 - (window.innerWidth / 2);
+    window.scrollTo({ left: Math.max(0, center), behavior: 'smooth' });
+    // ensure initial canvas size sync
+    setTimeout(()=> setCanvasSize(), 120);
+});
+
+</script>
+
+</body>
+</html>
